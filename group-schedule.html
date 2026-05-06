@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FreeBlock — Group Scheduler</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=Syne+Mono&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0d0d0d; color: #e0e0e0; font-family: 'Syne', sans-serif; min-height: 100vh; }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+  /* Skip to main content for keyboard/screen reader users */
+  .skip-link {
+    position: absolute; top: -48px; left: 0;
+    background: #c8ff00; color: #000; padding: 10px 18px;
+    font-size: 13px; font-weight: 700; font-family: 'Syne Mono', monospace;
+    border-radius: 0 0 6px 0; text-decoration: none;
+    transition: top 0.2s; z-index: 200;
+  }
+  .skip-link:focus { top: 0; }
+
+  header {
+    border-bottom: 1px solid #1a1a1a;
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .logo-sub { font-size: 11px; letter-spacing: 0.2em; color: #888; font-family: 'Syne Mono', monospace; margin-bottom: 4px; }
+  .logo-main { font-size: 18px; font-weight: 800; color: #fff; letter-spacing: -0.02em; }
+
+  [role="tablist"] { display: flex; gap: 8px; }
+  .tab {
+    background: transparent; color: #999; border: 1px solid #333;
+    border-radius: 4px; padding: 8px 16px; font-size: 12px;
+    font-family: 'Syne Mono', monospace; letter-spacing: 0.1em; cursor: pointer;
+    transition: all 0.2s; min-height: 44px; min-width: 44px;
+  }
+  .tab[aria-selected="true"] { background: #fff; color: #000; border-color: #fff; }
+  .tab:hover:not([aria-selected="true"]) { color: #fff; border-color: #777; }
+  .tab:focus-visible { outline: 2px solid #c8ff00; outline-offset: 2px; }
+
+  main { max-width: 980px; margin: 0 auto; padding: 32px 24px; }
+
+  .controls {
+    display: flex; gap: 12px; margin-bottom: 28px;
+    align-items: flex-end; flex-wrap: wrap;
+  }
+  .field { display: flex; flex-direction: column; }
+  .field label {
+    font-size: 11px; letter-spacing: 0.15em;
+    color: #bbb; margin-bottom: 6px; font-family: 'Syne Mono', monospace;
+  }
+  input[type="text"] {
+    background: #111; border: 1px solid #333; border-radius: 5px;
+    padding: 12px 14px; color: #fff; font-size: 14px;
+    font-family: 'Syne Mono', monospace; outline: none; width: 180px;
+    transition: border-color 0.2s; min-height: 44px;
+  }
+  input[type="text"]:focus { border-color: #c8ff00; box-shadow: 0 0 0 2px rgba(200,255,0,0.2); }
+  input[type="text"].wide { width: 210px; }
+
+  #save-btn {
+    background: #c8ff00; color: #000; border: none; border-radius: 5px;
+    padding: 12px 20px; font-size: 12px; font-weight: 700;
+    font-family: 'Syne Mono', monospace; letter-spacing: 0.1em; cursor: pointer;
+    transition: all 0.2s; min-height: 44px;
+  }
+  #save-btn:disabled { background: #1a1a1a; color: #555; cursor: not-allowed; }
+  #save-btn:not(:disabled):hover { background: #deff44; }
+  #save-btn:focus-visible { outline: 2px solid #c8ff00; outline-offset: 2px; }
+
+  .hint { font-size: 12px; color: #999; margin-bottom: 6px; font-family: 'Syne Mono', monospace; }
+  .kb-hint { font-size: 11px; color: #666; margin-bottom: 12px; font-family: 'Syne Mono', monospace; min-height: 1.4em; }
+
+  .grid-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .grid { display: grid; gap: 0; }
+
+  .day-header {
+    text-align: center; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.1em; color: #bbb; padding-bottom: 8px;
+    font-family: 'Syne Mono', monospace;
+  }
+  .time-label {
+    font-size: 10px; font-family: 'Syne Mono', monospace;
+    display: flex; align-items: center; justify-content: flex-end;
+    padding-right: 8px; height: 22px; color: #888;
+  }
+  .cell {
+    height: 22px;
+    background: rgba(255,255,255,0.04);
+    border-bottom: 1px solid #111;
+    border-right: 1px solid #111;
+    cursor: crosshair;
+    transition: filter 0.08s;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    position: relative;
+  }
+  .cell:hover { filter: brightness(1.5); }
+  .cell.filled { background: #c8ff00; }
+  /* Non-color indicator for filled state (helps color-blind users) */
+  .cell.filled::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: repeating-linear-gradient(
+      45deg, transparent, transparent 3px,
+      rgba(0,0,0,0.12) 3px, rgba(0,0,0,0.12) 4px
+    );
+  }
+  .cell.major-border { border-bottom-color: #1a1a1a; }
+  /* Visible keyboard focus ring */
+  .cell:focus-visible {
+    outline: 2px solid #c8ff00;
+    outline-offset: -2px;
+    z-index: 2;
+  }
+
+  /* heatmap */
+  #heatmap-view { display: none; }
+  .legend {
+    display: flex; align-items: center; gap: 16px;
+    margin-bottom: 20px; flex-wrap: wrap; justify-content: space-between;
+  }
+  .legend-swatches { display: flex; align-items: center; gap: 6px; }
+  .swatch { width: 20px; height: 20px; border-radius: 3px; border: 1px solid #333; }
+  .legend-label { font-size: 11px; color: #aaa; font-family: 'Syne Mono', monospace; margin-left: 4px; }
+  .responders { font-size: 12px; color: #bbb; font-family: 'Syne Mono', monospace; }
+
+  #copy-btn {
+    background: transparent; border: 1px solid #555; color: #ccc;
+    border-radius: 4px; padding: 8px 16px; font-size: 11px;
+    font-family: 'Syne Mono', monospace; letter-spacing: 0.1em; cursor: pointer;
+    transition: all 0.2s; min-height: 44px;
+  }
+  #copy-btn:hover { background: #fff; color: #000; }
+  #copy-btn:focus-visible { outline: 2px solid #c8ff00; outline-offset: 2px; }
+
+  #add-btn {
+    background: transparent; border: 1px solid #333; color: #999;
+    border-radius: 4px; padding: 10px 18px; font-size: 12px;
+    font-family: 'Syne Mono', monospace; letter-spacing: 0.1em; cursor: pointer;
+    margin-top: 20px; transition: all 0.2s; min-height: 44px;
+  }
+  #add-btn:hover { color: #fff; border-color: #777; }
+  #add-btn:focus-visible { outline: 2px solid #c8ff00; outline-offset: 2px; }
+
+  /* Mobile responsive */
+  @media (max-width: 600px) {
+    header { padding: 12px 16px; }
+    main { padding: 20px 12px; }
+    .controls { flex-direction: column; align-items: stretch; }
+    .controls .field { width: 100%; }
+    input[type="text"], input[type="text"].wide { width: 100%; }
+    #save-btn { width: 100%; justify-content: center; }
+    /* Larger touch targets on mobile */
+    .cell { height: 30px; }
+    .time-label { height: 30px; }
+    .grid-wrap { touch-action: pan-y; }
+  }
+
+  @keyframes fadeUp { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+  .fade-up { animation: fadeUp 0.4s ease forwards; }
+</style>
+</head>
+<body>
+
+<a href="#main-content" class="skip-link">Skip to main content</a>
+
+<header role="banner">
+  <div>
+    <div class="logo-sub" aria-hidden="true">FREEBLOCK</div>
+    <div class="logo-main" id="project-display">Group Project</div>
+  </div>
+  <nav aria-label="View switcher">
+    <div role="tablist" aria-label="Schedule views">
+      <button class="tab" id="tab-enter" role="tab" aria-selected="true" aria-controls="enter-view"
+              onclick="switchTab('enter')">MY SCHEDULE</button>
+      <button class="tab" id="tab-heat" role="tab" aria-selected="false" aria-controls="heatmap-view"
+              onclick="switchTab('heatmap')">GROUP (0)</button>
+    </div>
+  </nav>
+</header>
+
+<main id="main-content">
+  <!-- Enter view -->
+  <div id="enter-view" role="tabpanel" aria-labelledby="tab-enter" class="fade-up">
+    <div class="controls">
+      <div class="field">
+        <label for="name-input">YOUR NAME</label>
+        <input type="text" id="name-input" placeholder="e.g. Libby"
+               oninput="checkSaveBtn()" autocomplete="given-name"
+               aria-required="true" aria-describedby="save-hint" />
+      </div>
+      <div class="field">
+        <label for="project-input">PROJECT NAME</label>
+        <input type="text" class="wide" id="project-input" placeholder="Group Project"
+               value="Group Project" oninput="updateProjectName()" />
+      </div>
+      <button id="save-btn" disabled onclick="saveSchedule()">SAVE + GET LINK →</button>
+    </div>
+    <p class="hint" id="save-hint">// tap or drag cells to mark when you're free</p>
+    <p class="kb-hint" id="kb-hint" aria-live="polite" aria-atomic="true"></p>
+    <div class="grid-wrap" role="region" aria-label="Weekly availability grid">
+      <div class="grid" id="my-grid" role="grid" aria-label="Select your free time slots"></div>
+    </div>
+  </div>
+
+  <!-- Heatmap view -->
+  <div id="heatmap-view" role="tabpanel" aria-labelledby="tab-heat" class="fade-up" hidden>
+    <div class="legend">
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+        <div class="legend-swatches" id="swatches"
+             role="img" aria-label="Color scale from busy (dark) to free (bright)"></div>
+        <div class="responders" id="responders-label" aria-live="polite"></div>
+      </div>
+      <button id="copy-btn" onclick="copyLink()" style="display:none;"
+              aria-label="Copy share link to clipboard">COPY SHARE LINK</button>
+    </div>
+    <div class="grid-wrap" role="region" aria-label="Group availability heatmap">
+      <div class="grid" id="heat-grid" role="grid" aria-label="Group availability by time slot"></div>
+    </div>
+    <button id="add-btn" onclick="addAnother()">+ ADD ANOTHER PERSON</button>
+  </div>
+</main>
+
+<script>
+const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const DAYS_FULL = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const START_HOUR = 7;
+const END_HOUR = 23;
+const TOTAL_SLOTS = (END_HOUR - START_HOUR) * 2;
+const COLS = DAYS.length;
+
+let myGrid = emptyGrid();
+let responses = [];
+let dragging = false;
+let dragValue = true;
+let touchDragging = false;
+let touchDragValue = true;
+let currentView = "enter";
+let shareLink = "";
+
+function emptyGrid() {
+  return Array(COLS).fill(null).map(() => Array(TOTAL_SLOTS).fill(false));
+}
+
+function timeLabel(si) {
+  const totalMins = START_HOUR * 60 + si * 30;
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  const ampm = h >= 12 ? "pm" : "am";
+  const h12 = h > 12 ? h - 12 : h === 0 ? 12 : h;
+  return m === 0 ? `${h12}${ampm}` : `${h12}:${String(m).padStart(2,"0")}`;
+}
+
+function timeLabelFull(si) {
+  const totalMins = START_HOUR * 60 + si * 30;
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h > 12 ? h - 12 : h === 0 ? 12 : h;
+  return m === 0 ? `${h12}:00 ${ampm}` : `${h12}:${String(m).padStart(2,"0")} ${ampm}`;
+}
+
+function heatColor(ratio) {
+  if (ratio === 0) return "rgba(255,255,255,0.04)";
+  const g = Math.round(255 * ratio);
+  const b = Math.round(255 * ratio);
+  return `rgba(255,${g},${b},${Math.max(0.1, ratio)})`;
+}
+
+function encodeState(name, grid) {
+  const flat = grid.map(col => col.map(v => v ? "1" : "0").join("")).join("|");
+  return btoa(encodeURIComponent(JSON.stringify({ name, grid: flat })));
+}
+
+function decodeState(hash) {
+  try {
+    const { name, grid: flat } = JSON.parse(decodeURIComponent(atob(hash)));
+    const cols = flat.split("|");
+    const grid = cols.map(col => col.split("").map(c => c === "1"));
+    return { name, grid };
+  } catch { return null; }
+}
+
+function mergeResponses() {
+  if (responses.length === 0) return Array(COLS).fill(null).map(() => Array(TOTAL_SLOTS).fill(0));
+  return Array(COLS).fill(null).map((_, di) =>
+    Array(TOTAL_SLOTS).fill(0).map((_, si) => {
+      const free = responses.filter(r => r.grid[di][si]).length;
+      return free / responses.length;
+    })
+  );
+}
+
+function getCellEl(di, si) {
+  return document.querySelector(`#my-grid [data-di="${di}"][data-si="${si}"]`);
+}
+
+function getCellFromTouch(touch) {
+  const el = document.elementFromPoint(touch.clientX, touch.clientY);
+  return el && el.classList.contains("cell") ? el : null;
+}
+
+function applyToggle(cell, di, si, value) {
+  myGrid[di][si] = value;
+  cell.classList.toggle("filled", value);
+  cell.setAttribute("aria-pressed", value ? "true" : "false");
+  cell.setAttribute("aria-label",
+    `${DAYS_FULL[di]} ${timeLabelFull(si)} — ${value ? "free" : "busy"}`);
+}
+
+function moveFocus(oldDi, oldSi, newDi, newSi) {
+  const old = getCellEl(oldDi, oldSi);
+  const next = getCellEl(newDi, newSi);
+  if (old) old.setAttribute("tabindex", "-1");
+  if (next) { next.setAttribute("tabindex", "0"); next.focus(); }
+}
+
+function handleCellKeydown(e, di, si) {
+  let ndi = di, nsi = si;
+  switch (e.key) {
+    case " ": case "Enter":
+      e.preventDefault();
+      applyToggle(getCellEl(di, si), di, si, !myGrid[di][si]);
+      return;
+    case "ArrowRight": e.preventDefault(); ndi = Math.min(di + 1, COLS - 1); break;
+    case "ArrowLeft":  e.preventDefault(); ndi = Math.max(di - 1, 0); break;
+    case "ArrowDown":  e.preventDefault(); nsi = Math.min(si + 1, TOTAL_SLOTS - 1); break;
+    case "ArrowUp":    e.preventDefault(); nsi = Math.max(si - 1, 0); break;
+    default: return;
+  }
+  moveFocus(di, si, ndi, nsi);
+}
+
+function buildMyGrid() {
+  const container = document.getElementById("my-grid");
+  container.innerHTML = "";
+  container.style.gridTemplateColumns = `48px repeat(${COLS}, 1fr)`;
+  container.style.minWidth = "480px";
+
+  // Header row
+  container.appendChild(document.createElement("div"));
+  DAYS.forEach((d, di) => {
+    const el = document.createElement("div");
+    el.className = "day-header";
+    el.textContent = d;
+    el.setAttribute("role", "columnheader");
+    el.setAttribute("aria-label", DAYS_FULL[di]);
+    container.appendChild(el);
+  });
+
+  // Time rows
+  for (let si = 0; si < TOTAL_SLOTS; si++) {
+    const tlEl = document.createElement("div");
+    tlEl.className = "time-label";
+    if (si % 2 === 0) {
+      tlEl.textContent = timeLabel(si);
+      tlEl.setAttribute("aria-label", timeLabelFull(si));
+    }
+    container.appendChild(tlEl);
+
+    for (let di = 0; di < COLS; di++) {
+      const cell = document.createElement("div");
+      cell.className = "cell" + (si % 2 === 0 ? " major-border" : "");
+      if (myGrid[di][si]) cell.classList.add("filled");
+      cell.dataset.di = di;
+      cell.dataset.si = si;
+      cell.setAttribute("role", "gridcell");
+      cell.setAttribute("tabindex", si === 0 && di === 0 ? "0" : "-1");
+      cell.setAttribute("aria-pressed", myGrid[di][si] ? "true" : "false");
+      cell.setAttribute("aria-label",
+        `${DAYS_FULL[di]} ${timeLabelFull(si)} — ${myGrid[di][si] ? "free" : "busy"}`);
+
+      cell.addEventListener("mousedown", e => {
+        e.preventDefault();
+        dragValue = !myGrid[di][si];
+        dragging = true;
+        applyToggle(cell, di, si, dragValue);
+        cell.focus();
+        showKbHint();
+      });
+      cell.addEventListener("mouseenter", () => {
+        if (!dragging) return;
+        applyToggle(cell, di, si, dragValue);
+      });
+      cell.addEventListener("touchstart", e => {
+        e.preventDefault();
+        touchDragValue = !myGrid[di][si];
+        touchDragging = true;
+        applyToggle(cell, di, si, touchDragValue);
+      }, { passive: false });
+      cell.addEventListener("keydown", e => handleCellKeydown(e, di, si));
+
+      container.appendChild(cell);
+    }
+  }
+
+  // Touch drag across cells
+  container.addEventListener("touchmove", e => {
+    if (!touchDragging) return;
+    e.preventDefault();
+    const target = getCellFromTouch(e.touches[0]);
+    if (!target) return;
+    const tdi = parseInt(target.dataset.di);
+    const tsi = parseInt(target.dataset.si);
+    applyToggle(target, tdi, tsi, touchDragValue);
+  }, { passive: false });
+
+  container.addEventListener("touchend", () => { touchDragging = false; });
+}
+
+function showKbHint() {
+  const hint = document.getElementById("kb-hint");
+  if (!hint.textContent) {
+    hint.textContent = "// arrow keys to navigate · space or enter to toggle";
+    setTimeout(() => { hint.textContent = ""; }, 6000);
+  }
+}
+
+function buildHeatGrid() {
+  const container = document.getElementById("heat-grid");
+  container.innerHTML = "";
+  container.style.gridTemplateColumns = `48px repeat(${COLS}, 1fr)`;
+  container.style.minWidth = "480px";
+
+  const heat = mergeResponses();
+
+  container.appendChild(document.createElement("div"));
+  DAYS.forEach((d, di) => {
+    const el = document.createElement("div");
+    el.className = "day-header";
+    el.textContent = d;
+    el.setAttribute("role", "columnheader");
+    el.setAttribute("aria-label", DAYS_FULL[di]);
+    container.appendChild(el);
+  });
+
+  for (let si = 0; si < TOTAL_SLOTS; si++) {
+    const tlEl = document.createElement("div");
+    tlEl.className = "time-label";
+    if (si % 2 === 0) tlEl.textContent = timeLabel(si);
+    container.appendChild(tlEl);
+
+    for (let di = 0; di < COLS; di++) {
+      const ratio = heat[di][si];
+      const pct = Math.round(ratio * 100);
+      const cell = document.createElement("div");
+      cell.className = "cell" + (si % 2 === 0 ? " major-border" : "");
+      cell.style.background = heatColor(ratio);
+      cell.style.cursor = "default";
+      cell.setAttribute("role", "gridcell");
+      cell.setAttribute("aria-label",
+        `${DAYS_FULL[di]} ${timeLabelFull(si)} — ${pct}% of group is free`);
+      cell.title = `${DAYS[di]} ${timeLabel(si)} — ${pct}% free`;
+      container.appendChild(cell);
+    }
+  }
+
+  const swatches = document.getElementById("swatches");
+  swatches.innerHTML = "";
+  [0, 0.25, 0.5, 0.75, 1].forEach(r => {
+    const s = document.createElement("div");
+    s.className = "swatch";
+    s.style.background = heatColor(r);
+    s.setAttribute("aria-hidden", "true");
+    swatches.appendChild(s);
+  });
+  const lbl = document.createElement("span");
+  lbl.className = "legend-label";
+  lbl.textContent = "busy → free";
+  swatches.appendChild(lbl);
+
+  document.getElementById("responders-label").textContent =
+    `${responses.length} response${responses.length !== 1 ? "s" : ""}: ${responses.map(r => r.name).join(", ")}`;
+  document.getElementById("tab-heat").textContent = `GROUP (${responses.length})`;
+}
+
+function switchTab(view) {
+  currentView = view;
+  const enterView = document.getElementById("enter-view");
+  const heatView  = document.getElementById("heatmap-view");
+
+  enterView.hidden = view !== "enter";
+  heatView.hidden  = view !== "heatmap";
+  enterView.style.display = "";
+  heatView.style.display  = "";
+
+  document.getElementById("tab-enter").setAttribute("aria-selected", view === "enter"   ? "true" : "false");
+  document.getElementById("tab-heat").setAttribute("aria-selected",  view === "heatmap" ? "true" : "false");
+  document.getElementById("tab-enter").classList.toggle("active", view === "enter");
+  document.getElementById("tab-heat").classList.toggle("active",  view === "heatmap");
+
+  if (view === "heatmap") buildHeatGrid();
+}
+
+function checkSaveBtn() {
+  document.getElementById("save-btn").disabled =
+    !document.getElementById("name-input").value.trim();
+}
+
+function updateProjectName() {
+  const val = document.getElementById("project-input").value || "Group Project";
+  document.getElementById("project-display").textContent = val;
+}
+
+function saveSchedule() {
+  const name = document.getElementById("name-input").value.trim();
+  if (!name) return;
+  responses = responses.filter(r => r.name !== name);
+  responses.push({ name, grid: myGrid.map(col => [...col]) });
+
+  const encoded = encodeState(name, myGrid);
+  shareLink = `${location.origin}${location.pathname}#${encoded}`;
+  const copyBtn = document.getElementById("copy-btn");
+  copyBtn.style.display = "inline-block";
+  switchTab("heatmap");
+}
+
+function copyLink() {
+  navigator.clipboard.writeText(shareLink).then(() => {
+    const btn = document.getElementById("copy-btn");
+    const orig = btn.textContent;
+    btn.textContent = "COPIED ✓";
+    btn.setAttribute("aria-label", "Link copied to clipboard");
+    setTimeout(() => {
+      btn.textContent = orig;
+      btn.setAttribute("aria-label", "Copy share link to clipboard");
+    }, 2000);
+  });
+}
+
+function addAnother() {
+  myGrid = emptyGrid();
+  document.getElementById("name-input").value = "";
+  checkSaveBtn();
+  buildMyGrid();
+  switchTab("enter");
+}
+
+document.addEventListener("mouseup",   () => { dragging      = false; });
+document.addEventListener("touchend",  () => { touchDragging = false; });
+
+function loadFromHash() {
+  const hash = location.hash.slice(1);
+  if (!hash) return;
+  const decoded = decodeState(hash);
+  if (!decoded) return;
+  if (!responses.find(r => r.name === decoded.name)) responses.push(decoded);
+  switchTab("heatmap");
+}
+
+buildMyGrid();
+loadFromHash();
+</script>
+</body>
+</html>
